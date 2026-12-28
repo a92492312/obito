@@ -1,13 +1,18 @@
 package net.mcreator.odito.manhunt;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -18,9 +23,13 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -29,6 +38,7 @@ import net.minecraft.world.phys.Vec3;
 /**
  * Серверная реализация техник. Все эффекты считаются на сервере,
  * клиент лишь присылает намерение (R — применить, G — сменить).
+ * Длительные техники (рывки, волны, снаряды, призыв) работают через {@link ObitoTasks}.
  */
 public final class ObitoTechniques {
 
@@ -102,6 +112,8 @@ public final class ObitoTechniques {
         return true;
     }
 
+    // ---------------------------------------------------------------- helpers
+
     /** Ближайшая живая цель на луче от глаз игрока в направлении dir. */
     private static LivingEntity rayTarget(ServerPlayer player, Vec3 dir, double range) {
         Vec3 eye = player.getEyePosition();
@@ -112,82 +124,139 @@ public final class ObitoTechniques {
         return hit != null && hit.getEntity() instanceof LivingEntity living ? living : null;
     }
 
-    /** Точка удара луча или конец луча, если цели нет. */
-    private static Vec3 rayEnd(ServerPlayer player, Vec3 dir, double range) {
-        return player.getEyePosition().add(dir.scale(range));
+    /** Поворот вектора вокруг вертикальной оси на deg градусов. */
+    private static Vec3 rotateY(Vec3 v, double deg) {
+        double r = Math.toRadians(deg);
+        return new Vec3(v.x * Math.cos(r) - v.z * Math.sin(r), v.y, v.x * Math.sin(r) + v.z * Math.cos(r))
+                .normalize();
     }
 
-    /** Сюрикэн: бросок по линии взгляда, попадание в первую цель до 24 блоков. */
+    /** Горизонтальная проекция направления (для рывков по земле). */
+    private static Vec3 flat(Vec3 v) {
+        Vec3 f = new Vec3(v.x, 0, v.z);
+        return f.lengthSqr() < 1e-6 ? new Vec3(0, 0, 1) : f.normalize();
+    }
+
+    private static Vec3 center(LivingEntity entity) {
+        return entity.position().add(0, entity.getBbHeight() * 0.5, 0);
+    }
+
+    /** Линия частиц от from к to. */
+    private static void trail(ServerLevel level, Vec3 from, Vec3 to, ParticleOptions particle) {
+        for (int i = 1; i <= 10; i++) {
+            Vec3 point = from.lerp(to, i / 10.0);
+            level.sendParticles(particle, point.x, point.y, point.z, 1, 0, 0, 0, 0);
+        }
+    }
+
+    /** Ближайший живой LivingEntity (кроме caster) в радиусе range от точки. */
+    private static LivingEntity nearestLiving(ServerLevel level, Vec3 point, double range, ServerPlayer caster) {
+        LivingEntity best = null;
+        double bestDist = Double.MAX_VALUE;
+        AABB area = new AABB(point.x - range, point.y - range, point.z - range,
+                point.x + range, point.y + range, point.z + range);
+        for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, area,
+                x -> x != caster && x.isAlive() && !x.isSpectator())) {
+            double d = candidate.position().distanceToSqr(point);
+            if (d < bestDist) {
+                bestDist = d;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private static boolean isSolid(ServerLevel level, BlockPos pos) {
+        return !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
+    }
+
+    private static void actionbar(ServerPlayer player, String text) {
+        player.displayClientMessage(Component.literal("§5[Обито] §r" + text), true);
+    }
+
+    // ---------------------------------------------------------------- techniques
+
+    /** Сюрикэн: веер из трёх сюрикэнов, каждый бьёт первую цель до 24 блоков. */
     private static void shuriken(ServerPlayer player, ServerLevel level) {
         Vec3 look = player.getViewVector(1.0F);
         Vec3 eye = player.getEyePosition();
-        LivingEntity target = rayTarget(player, look, 24.0);
-        Vec3 tip = rayEnd(player, look, 24.0);
-        if (target != null) {
-            target.hurt(level.damageSources().playerAttack(player), 6.0F);
-            tip = target.position().add(0, target.getBbHeight() * 0.5, 0);
-            level.sendParticles(ParticleTypes.CRIT, tip.x, tip.y, tip.z, 15, 0.3, 0.3, 0.3, 0.1);
-        }
-        for (int i = 1; i <= 10; i++) {
-            Vec3 point = eye.lerp(tip, i / 10.0);
-            level.sendParticles(ParticleTypes.CRIT, point.x, point.y, point.z, 1, 0, 0, 0, 0);
+        for (double deg : new double[] {-6.0, 0.0, 6.0}) {
+            Vec3 dir = rotateY(look, deg);
+            LivingEntity target = rayTarget(player, dir, 24.0);
+            Vec3 tip = target != null ? center(target) : eye.add(dir.scale(24.0));
+            if (target != null) {
+                target.hurt(level.damageSources().playerAttack(player), 6.0F);
+                level.sendParticles(ParticleTypes.CRIT, tip.x, tip.y, tip.z, 15, 0.3, 0.3, 0.3, 0.1);
+            }
+            trail(level, eye, tip, ParticleTypes.CRIT);
         }
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 1.0F, 1.4F);
     }
 
-    /** Катон: огненный конус перед игроком, поджигает и бьёт цели в 8 блоках. */
+    /**
+     * Катон: огненный вал, расширяющийся от игрока тремя волнами.
+     * Каждая волна поджигает и ранит только тех, кто оказался на её фронте.
+     */
     private static void katon(ServerPlayer player, ServerLevel level) {
-        double range = 8.0;
-        Vec3 eye = player.getEyePosition();
+        Vec3 origin = player.getEyePosition();
         Vec3 look = player.getViewVector(1.0F);
-
-        AABB area = player.getBoundingBox().inflate(range);
-        for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, area,
-                e -> e != player && e.isAlive())) {
-            Vec3 to = entity.position().add(0, entity.getBbHeight() * 0.5, 0).subtract(eye);
-            double dist = to.length();
-            if (dist < 1e-3 || dist > range) {
-                continue;
+        int[] wave = {0};
+        ObitoTasks.add(() -> {
+            int w = wave[0]++;
+            double range = 4.0 + w * 2.0;
+            for (int k = -4; k <= 4; k++) {
+                Vec3 pt = origin.add(rotateY(look, k * 10.0).scale(range));
+                level.sendParticles(ParticleTypes.FLAME, pt.x, pt.y, pt.z, 4, 0.3, 0.3, 0.3, 0.02);
             }
-            if (to.normalize().dot(look) < 0.7) {
-                continue;
+            AABB area = new AABB(origin.x - range - 1, origin.y - range - 1, origin.z - range - 1,
+                    origin.x + range + 1, origin.y + range + 1, origin.z + range + 1);
+            for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, area,
+                    x -> x != player && x.isAlive())) {
+                Vec3 to = center(victim).subtract(origin);
+                double dist = to.length();
+                if (dist < 1e-3 || dist > range || dist < range - 2.0) {
+                    continue;
+                }
+                if (to.normalize().dot(look) < 0.7) {
+                    continue;
+                }
+                victim.hurt(level.damageSources().playerAttack(player), 4.0F);
+                victim.setSecondsOnFire(4);
             }
-            entity.hurt(level.damageSources().playerAttack(player), 6.0F);
-            entity.setSecondsOnFire(6);
-        }
-        for (int i = 1; i <= 30; i++) {
-            Vec3 point = eye.add(look.scale(range * i / 30.0));
-            level.sendParticles(ParticleTypes.FLAME, point.x, point.y, point.z, 3, 0.4, 0.4, 0.4, 0.02);
-        }
+            return wave[0] < 3;
+        });
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.BLAZE_SHOOT, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
-    /** Мокутон: режущие ветви — острые побеги перед игроком, бьют и замедляют цели в 6 блоках. */
+    /** Мокутон: режущие ветви — острые побеги растут вперёд по земле и пронзают врагов на линии. */
     private static void mokutonCut(ServerPlayer player, ServerLevel level) {
-        double range = 6.0;
-        Vec3 eye = player.getEyePosition();
-        Vec3 look = player.getViewVector(1.0F);
-        for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class,
-                player.getBoundingBox().inflate(range), e -> e != player && e.isAlive())) {
-            Vec3 to = entity.position().add(0, entity.getBbHeight() * 0.5, 0).subtract(eye);
-            double dist = to.length();
-            if (dist < 1e-3 || dist > range || to.normalize().dot(look) < 0.6) {
-                continue;
+        Vec3 origin = player.position();
+        Vec3 dir = flat(player.getViewVector(1.0F));
+        Set<LivingEntity> pierced = new HashSet<>();
+        int[] step = {0};
+        ObitoTasks.add(() -> {
+            step[0]++;
+            Vec3 at = origin.add(dir.scale(step[0] * 1.2));
+            AABB hitBox = new AABB(at.x - 1.2, origin.y - 0.5, at.z - 1.2,
+                    at.x + 1.2, origin.y + 2.5, at.z + 1.2);
+            for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, hitBox,
+                    x -> x != player && x.isAlive())) {
+                if (pierced.add(victim)) {
+                    victim.hurt(level.damageSources().playerAttack(player), 8.0F);
+                    victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 1));
+                }
             }
-            entity.hurt(level.damageSources().playerAttack(player), 8.0F);
-            entity.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 1));
-        }
-        for (int i = 1; i <= 12; i++) {
-            Vec3 point = eye.add(look.scale(range * i / 12.0));
-            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, point.x, point.y - 0.5, point.z, 4, 0.3, 0.6, 0.3, 0.0);
-        }
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, at.x, origin.y + 0.5, at.z,
+                    6, 0.3, 0.6, 0.3, 0.0);
+            return step[0] < 6;
+        });
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.GRASS_BREAK, SoundSource.PLAYERS, 1.0F, 0.7F);
     }
 
-    /** Камуи: телепорт до 24 блоков по взгляду + кратковременная неосязаемость. */
+    /** Камуи: телепорт до 24 блоков по взгляду + 5 секунд неосязаемости (проход сквозь блоки, парение). */
     private static void kamuiTeleport(ServerPlayer player, ServerLevel level) {
         double range = 24.0;
         Vec3 eye = player.getEyePosition();
@@ -201,7 +270,7 @@ public final class ObitoTechniques {
                 : end;
 
         BlockPos feet = BlockPos.containing(dest);
-        for (int i = 0; i < 3 && !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty(); i++) {
+        for (int i = 0; i < 3 && isSolid(level, feet); i++) {
             feet = feet.above();
         }
 
@@ -211,32 +280,68 @@ public final class ObitoTechniques {
                 player.getYRot(), player.getXRot());
         level.sendParticles(ParticleTypes.PORTAL, feet.getX() + 0.5, feet.getY() + 1, feet.getZ() + 0.5,
                 30, 0.4, 0.8, 0.4, 0.2);
-        player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 60, 4, false, false));
+        player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 100, 4, false, false));
         level.playSound(null, feet, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1.0F, 1.2F);
+
+        // Неосязаемость: 100 тиков проход сквозь блоки, без гравитации (тело «висит» в измерении).
+        player.noPhysics = true;
+        player.setNoGravity(true);
+        int[] t = {0};
+        ObitoTasks.add(() -> {
+            t[0]++;
+            if (!player.isAlive() || t[0] >= 100) {
+                player.noPhysics = false;
+                player.setNoGravity(false);
+                return false;
+            }
+            player.noPhysics = true;
+            if (t[0] % 4 == 0) {
+                level.sendParticles(ParticleTypes.PORTAL, player.getX(), player.getY() + 1, player.getZ(),
+                        3, 0.3, 0.6, 0.3, 0.1);
+            }
+            return true;
+        });
     }
 
-    /** Камуи: поглощение — втягивает врагов в радиусе 10 блоков, замедляет и ранит их. */
+    /**
+     * Камуи: поглощение — втягивает врагов в радиусе 10 блоков в измерение Камуи:
+     * они парят (левитация), получают урон и три раза подтягиваются к игроку.
+     */
     private static void kamuiPull(ServerPlayer player, ServerLevel level) {
         double radius = 10.0;
-        AABB area = player.getBoundingBox().inflate(radius);
-        for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, area,
-                e -> e != player && e.isAlive())) {
-            Vec3 pull = player.position().subtract(entity.position());
-            double dist = pull.length();
-            if (dist < 1e-3) {
-                continue;
+        List<LivingEntity> captured = new ArrayList<>();
+        for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class,
+                player.getBoundingBox().inflate(radius), x -> x != player && x.isAlive())) {
+            captured.add(victim);
+            victim.hurt(level.damageSources().playerAttack(player), 3.0F);
+            victim.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 40, 0));
+        }
+        int[] t = {0};
+        ObitoTasks.add(() -> {
+            t[0]++;
+            if (!player.isAlive() || t[0] > 40) {
+                return false;
             }
-            Vec3 dir = pull.normalize().scale(Math.min(1.2, dist * 0.25));
-            entity.push(dir.x, 0.2, dir.z);
-            entity.hurt(level.damageSources().playerAttack(player), 4.0F);
-            entity.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100, 1));
-        }
-        for (int i = 0; i < 40; i++) {
-            double angle = i * Math.PI / 20.0;
-            level.sendParticles(ParticleTypes.PORTAL,
-                    player.getX() + Math.cos(angle) * radius, player.getY() + 1,
-                    player.getZ() + Math.sin(angle) * radius, 1, 0, 0.2, 0, 0.05);
-        }
+            for (LivingEntity victim : captured) {
+                if (!victim.isAlive()) {
+                    continue;
+                }
+                Vec3 toPlayer = player.position().subtract(victim.position());
+                if (toPlayer.length() > 2.0 && t[0] % 10 == 0) {
+                    Vec3 pull = toPlayer.normalize().scale(0.6);
+                    victim.push(pull.x, 0.05, pull.z);
+                }
+            }
+            if (t[0] % 4 == 0) {
+                for (int i = 0; i < 12; i++) {
+                    double angle = i * Math.PI / 6.0;
+                    level.sendParticles(ParticleTypes.PORTAL,
+                            player.getX() + Math.cos(angle) * radius, player.getY() + 1,
+                            player.getZ() + Math.sin(angle) * radius, 1, 0, 0.2, 0, 0.05);
+                }
+            }
+            return true;
+        });
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.PORTAL_TRIGGER, SoundSource.PLAYERS, 1.0F, 0.8F);
     }
@@ -258,30 +363,58 @@ public final class ObitoTechniques {
     }
 
     /**
-     * Крот: перемещение на 12 блоков вперёд через землю — игрок уходит под поверхность и выходит
-     * на ближайшей твёрдой опоре. Упрощённо: телепорт на ближайшую опору под точкой назначения.
+     * Крот: игрок уходит под землю и 14 блоков движется по подземному туннелю
+     * (1 блок за тик, с осыпью земли), затем выходит на ближайшей поверхности.
      */
     private static void mole(ServerPlayer player, ServerLevel level) {
-        Vec3 look = player.getViewVector(1.0F);
-        Vec3 dest = player.getEyePosition().add(look.scale(12.0));
-        BlockPos pos = BlockPos.containing(dest.x, player.getY(), dest.z);
-        int searched = 0;
-        while (searched < 10 && level.getBlockState(pos.below()).getCollisionShape(level, pos.below()).isEmpty()) {
-            pos = pos.below();
-            searched++;
-        }
-        if (searched >= 10) {
-            pos = BlockPos.containing(dest.x, player.getY(), dest.z);
-        }
-        level.sendParticles(ParticleTypes.LARGE_SMOKE, player.getX(), player.getY() + 0.5, player.getZ(),
-                25, 0.4, 0.2, 0.4, 0.05);
-        player.teleportTo(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5,
-                player.getYRot(), player.getXRot());
-        player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 60, 0, false, false));
-        level.playSound(null, pos, SoundEvents.ROOTED_DIRT_BREAK, SoundSource.PLAYERS, 1.0F, 0.8F);
+        Vec3 start = player.position();
+        Vec3 dir = flat(player.getViewVector(1.0F));
+        int steps = 14;
+        double underY = start.y - 1.0;
+        int[] step = {0};
+        player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 40, 0, false, false));
+        level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                SoundEvents.ROOTED_DIRT_BREAK, SoundSource.PLAYERS, 1.0F, 0.8F);
+        ObitoTasks.add(() -> {
+            if (!player.isAlive()) {
+                return false;
+            }
+            if (step[0] < steps) {
+                step[0]++;
+                Vec3 at = start.add(dir.scale(steps * 1.0 * step[0] / steps));
+                player.teleportTo(level, at.x, underY, at.z, player.getYRot(), player.getXRot());
+                BlockState soil = level.getBlockState(BlockPos.containing(at.x, underY - 1, at.z));
+                if (soil.isAir()) {
+                    soil = Blocks.DIRT.defaultBlockState();
+                }
+                level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, soil),
+                        at.x, underY + 1.0, at.z, 6, 0.3, 0.2, 0.3, 0.05);
+                return true;
+            }
+            Vec3 end = start.add(dir.scale(steps));
+            BlockPos top = findSurface(level, BlockPos.containing(end.x, start.y, end.z));
+            player.teleportTo(level, top.getX() + 0.5, top.getY(), top.getZ() + 0.5,
+                    player.getYRot(), player.getXRot());
+            level.sendParticles(ParticleTypes.CLOUD, top.getX() + 0.5, top.getY() + 0.5, top.getZ() + 0.5,
+                    25, 0.5, 0.3, 0.5, 0.05);
+            return false;
+        });
     }
 
-    /** Изанаги: 5 секунд неуязвимости и регенерация; ценой — слепота на 10 секунд. */
+    /** Первая сверху вниз точка с воздухом над твёрдой опорой в окрестности pos. */
+    private static BlockPos findSurface(ServerLevel level, BlockPos pos) {
+        for (int y = pos.getY() + 3; y >= pos.getY() - 8; y--) {
+            BlockPos at = new BlockPos(pos.getX(), y, pos.getZ());
+            if (!isSolid(level, at) && !isSolid(level, at.above()) && isSolid(level, at.below())) {
+                return at;
+            }
+        }
+        return pos;
+    }
+
+    /**
+     * Изанаги: 5 секунд неуязвимости и регенерация; ценой — слепота на 10 секунд.
+     */
     private static void izanagi(ServerPlayer player, ServerLevel level) {
         player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 100, 4, false, false));
         player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 2, false, false));
@@ -292,75 +425,167 @@ public final class ObitoTechniques {
                 SoundEvents.BEACON_POWER_SELECT, SoundSource.PLAYERS, 1.5F, 0.5F);
     }
 
-    /** Призыв Гедо Мазо: создаёт железного голема на стороне спидраннера. */
+    /**
+     * Призыв Гедо Мазо: статуя-страж (ArmorStand, неуязвима, парит) следует за игроком 30 секунд
+     * и каждые 1 с выпускает цепи чакры в ближайшего врага в радиусе 14 блоков.
+     */
     private static void gedoMazo(ServerPlayer player, ServerLevel level) {
-        IronGolem golem = EntityType.IRON_GOLEM.create(level);
-        if (golem == null) {
+        ArmorStand statue = EntityType.ARMOR_STAND.create(level);
+        if (statue == null) {
             return;
         }
-        golem.setPlayerCreated(true);
-        golem.moveTo(player.getX() + 2.0, player.getY(), player.getZ() + 2.0, player.getYRot(), 0);
-        level.addFreshEntity(golem);
-        level.sendParticles(ParticleTypes.SOUL, golem.getX(), golem.getY() + 1, golem.getZ(),
-                40, 0.5, 1.0, 0.5, 0.1);
-        level.playSound(null, golem.getX(), golem.getY(), golem.getZ(),
+        statue.setNoGravity(true);
+        statue.setInvulnerable(true);
+        statue.setShowArms(true);
+        statue.setCustomName(Component.literal("Гедо Мазо"));
+        statue.setCustomNameVisible(true);
+        statue.moveTo(player.getX() + 2.0, player.getY() + 3.0, player.getZ(), player.getYRot(), 0);
+        level.addFreshEntity(statue);
+        level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.IRON_GOLEM_REPAIR, SoundSource.PLAYERS, 1.5F, 0.6F);
+
+        int[] t = {0};
+        ObitoTasks.add(() -> {
+            t[0]++;
+            if (!player.isAlive() || !statue.isAlive() || t[0] > 600) {
+                statue.discard();
+                return false;
+            }
+            statue.moveTo(player.getX() + 2.0, player.getY() + 3.0, player.getZ(), player.getYRot(), 0);
+            if (t[0] % 20 == 0) {
+                Monster enemy = null;
+                double bestDist = 14.0 * 14.0;
+                for (Monster m : level.getEntitiesOfClass(Monster.class,
+                        player.getBoundingBox().inflate(14.0), Monster::isAlive)) {
+                    double d = m.distanceToSqr(player);
+                    if (d < bestDist) {
+                        bestDist = d;
+                        enemy = m;
+                    }
+                }
+                if (enemy != null) {
+                    trail(level, statue.position().add(0, 2.5, 0), center(enemy), ParticleTypes.ENCHANTED_HIT);
+                    enemy.hurt(level.damageSources().playerAttack(player), 3.0F);
+                    enemy.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 2));
+                }
+            }
+            return true;
+        });
     }
 
-    /** Мокутон: подземные корни — опутывают цели у точки удара (до 12 блоков), замедляют и ранят. */
+    /**
+     * Мокутон: подземные корни — корни вырастают из земли в точке удара (до 12 блоков),
+     * за 2.5 секунды пять раз опутывают врагов в радиусе 3.5 блока: замедление почти до нуля и урон.
+     */
     private static void woodRoots(ServerPlayer player, ServerLevel level) {
         Vec3 look = player.getViewVector(1.0F);
         HitResult hit = level.clip(new ClipContext(player.getEyePosition(),
                 player.getEyePosition().add(look.scale(12.0)),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
-        Vec3 center = hit.getLocation();
-        AABB area = new AABB(center.x - 3, center.y - 2, center.z - 3, center.x + 3, center.y + 2, center.z + 3);
-        for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, area,
-                e -> e != player && e.isAlive())) {
-            entity.hurt(level.damageSources().playerAttack(player), 4.0F);
-            entity.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 80, 3));
-        }
-        for (int i = 0; i < 24; i++) {
-            double angle = i * Math.PI / 12.0;
-            level.sendParticles(ParticleTypes.COMPOSTER,
-                    center.x + Math.cos(angle) * 3, center.y + 0.2, center.z + Math.sin(angle) * 3,
-                    2, 0.1, 0.1, 0.1, 0.0);
-        }
-        level.playSound(null, center.x, center.y, center.z,
-                SoundEvents.ROOTED_DIRT_BREAK, SoundSource.PLAYERS, 1.5F, 0.6F);
+        Vec3 spot = hit.getLocation();
+        int[] t = {0};
+        ObitoTasks.add(() -> {
+            t[0]++;
+            if (!player.isAlive()) {
+                return false;
+            }
+            double radius = Math.min(3.5, t[0] * 0.25);
+            for (int i = 0; i < 16; i++) {
+                double angle = i * Math.PI / 8.0;
+                level.sendParticles(ParticleTypes.COMPOSTER,
+                        spot.x + Math.cos(angle) * radius, spot.y + 0.2, spot.z + Math.sin(angle) * radius,
+                        1, 0.05, 0.1, 0.05, 0.0);
+            }
+            if (t[0] % 10 == 1) {
+                AABB area = new AABB(spot.x - 3.5, spot.y - 1.0, spot.z - 3.5,
+                        spot.x + 3.5, spot.y + 3.0, spot.z + 3.5);
+                for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, area,
+                        x -> x != player && x.isAlive())) {
+                    victim.hurt(level.damageSources().playerAttack(player), 2.0F);
+                    victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 20, 5));
+                }
+            }
+            return t[0] < 50;
+        });
+        level.playSound(null, spot.x, spot.y, spot.z, SoundEvents.ROOTED_DIRT_BREAK, SoundSource.PLAYERS,
+                1.5F, 0.6F);
     }
 
-    /** Режим Джуби: 30 секунд силы, скорости, регенерации и сопротивления. */
+    /** Режим Джуби: 30 секунд силы, скорости, регенерации, сопротивления и полёта. */
     private static void juubi(ServerPlayer player, ServerLevel level) {
         player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 600, 1));
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 600, 1));
         player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 600, 1));
         player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 600, 0));
         player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 600, 0));
+
+        Abilities abilities = player.getAbilities();
+        boolean previousMayFly = abilities.mayfly;
+        abilities.mayfly = true;
+        player.onUpdateAbilities();
+        int[] t = {0};
+        ObitoTasks.add(() -> {
+            t[0]++;
+            if (!player.isAlive() || t[0] >= 600) {
+                if (!player.isCreative() && !player.isSpectator()) {
+                    abilities.mayfly = previousMayFly;
+                    abilities.flying = false;
+                }
+                player.onUpdateAbilities();
+                return false;
+            }
+            if (t[0] % 5 == 0) {
+                level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, player.getX(), player.getY() + 1,
+                        player.getZ(), 6, 0.6, 1.0, 0.6, 0.05);
+            }
+            return true;
+        });
         level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, player.getX(), player.getY() + 1, player.getZ(),
                 80, 0.6, 1.0, 0.6, 0.1);
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 1.5F, 0.6F);
     }
 
-    /** Шары Поиска Истины: три шара веером по взгляду, каждый бьёт первую цель до 30 блоков. */
+    /**
+     * Шары Поиска Истины: три шара веером. Каждый летит к ближайшей цели (самонаведение),
+     * бьёт при касании и исчезает при попадании в блок или через 4 секунды.
+     */
     private static void truthBalls(ServerPlayer player, ServerLevel level) {
         Vec3 look = player.getViewVector(1.0F);
-        double[] angles = {-8.0, 0.0, 8.0};
-        for (double deg : angles) {
-            double rad = Math.toRadians(deg);
-            Vec3 dir = new Vec3(
-                    look.x * Math.cos(rad) - look.z * Math.sin(rad),
-                    look.y,
-                    look.x * Math.sin(rad) + look.z * Math.cos(rad)).normalize();
-            LivingEntity target = rayTarget(player, dir, 30.0);
-            if (target != null) {
-                target.hurt(level.damageSources().playerAttack(player), 6.0F);
-                level.sendParticles(ParticleTypes.PORTAL, target.getX(), target.getY() + 1, target.getZ(),
-                        20, 0.3, 0.5, 0.3, 0.2);
-            }
-            Vec3 tip = rayEnd(player, dir, 30.0);
-            level.sendParticles(ParticleTypes.DRAGON_BREATH, tip.x, tip.y, tip.z, 4, 0.2, 0.2, 0.2, 0.02);
+        Vec3 eye = player.getEyePosition();
+        for (double deg : new double[] {-12.0, 0.0, 12.0}) {
+            Vec3[] pos = {eye.add(rotateY(look, deg).scale(1.0))};
+            Vec3[] vel = {rotateY(look, deg).scale(1.1)};
+            int[] life = {0};
+            ObitoTasks.add(() -> {
+                life[0]++;
+                if (!player.isAlive() || life[0] > 80) {
+                    return false;
+                }
+                LivingEntity target = nearestLiving(level, pos[0], 16.0, player);
+                if (target != null) {
+                    Vec3 desired = center(target).subtract(pos[0]);
+                    if (desired.lengthSqr() > 1e-6) {
+                        vel[0] = vel[0].scale(0.7).add(desired.normalize().scale(0.33)).normalize().scale(1.1);
+                    }
+                }
+                pos[0] = pos[0].add(vel[0]);
+                if (target != null && center(target).distanceToSqr(pos[0]) < 1.5) {
+                    target.hurt(level.damageSources().playerAttack(player), 6.0F);
+                    level.sendParticles(ParticleTypes.PORTAL, pos[0].x, pos[0].y, pos[0].z,
+                            20, 0.3, 0.3, 0.3, 0.2);
+                    return false;
+                }
+                BlockPos at = BlockPos.containing(pos[0]);
+                if (isSolid(level, at)) {
+                    level.sendParticles(ParticleTypes.DRAGON_BREATH, pos[0].x, pos[0].y, pos[0].z,
+                            10, 0.2, 0.2, 0.2, 0.05);
+                    return false;
+                }
+                level.sendParticles(ParticleTypes.DRAGON_BREATH, pos[0].x, pos[0].y, pos[0].z,
+                        2, 0.05, 0.05, 0.05, 0.0);
+                return true;
+            });
         }
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.ENDER_EYE_LAUNCH, SoundSource.PLAYERS, 1.0F, 0.8F);
@@ -369,12 +594,12 @@ public final class ObitoTechniques {
     /** Бесконечное Цукуёми: ослепляет, замедляет и путает всех живых в радиусе 40 блоков. */
     private static void tsukuyomi(ServerPlayer player, ServerLevel level) {
         AABB area = player.getBoundingBox().inflate(40.0);
-        for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, area,
-                e -> e != player && e.isAlive())) {
-            entity.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 200, 0));
-            entity.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 200, 2));
-            entity.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 200, 1));
-            entity.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 200, 0));
+        for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, area,
+                x -> x != player && x.isAlive())) {
+            victim.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 200, 0));
+            victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 200, 2));
+            victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 200, 1));
+            victim.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 200, 0));
         }
         level.sendParticles(ParticleTypes.PORTAL, player.getX(), player.getY() + 1, player.getZ(),
                 300, 20, 5, 20, 0.5);
@@ -383,7 +608,4 @@ public final class ObitoTechniques {
         ManhuntRoles.broadcast(player.getServer(), "§5[Обито] §rБесконечное Цукуёми!");
     }
 
-    private static void actionbar(ServerPlayer player, String text) {
-        player.displayClientMessage(Component.literal("§5[Обито] §r" + text), true);
-    }
 }

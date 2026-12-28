@@ -63,6 +63,14 @@ public class ObitoEvents {
         }
     }
 
+    /** Покадровые эффекты техник (рывки, волны, снаряды, призыв). */
+    @SubscribeEvent
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            ObitoTasks.tick();
+        }
+    }
+
     /** Медленный пассивный рост силы, пока спидраннер жив во время охоты. */
     @SubscribeEvent
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
