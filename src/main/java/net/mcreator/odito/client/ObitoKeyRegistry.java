@@ -15,5 +15,6 @@ public class ObitoKeyRegistry {
         TechniqueKeyBindings.init();
         event.register(TechniqueKeyBindings.castKey);
         event.register(TechniqueKeyBindings.nextKey);
+        event.register(TechniqueKeyBindings.shieldKey);
     }
 }

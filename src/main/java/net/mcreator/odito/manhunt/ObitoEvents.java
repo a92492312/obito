@@ -5,6 +5,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -60,6 +61,14 @@ public class ObitoEvents {
             ManhuntRoles.broadcast(victim.getServer(),
                     "§aПобеда спидраннера! Эндер-дракон повержен.");
             ManhuntRoles.stop(victim.getServer());
+        }
+    }
+
+    /** Щит из шаров: поглощает урон игрока, пока у него есть заряды и щит активен. */
+    @SubscribeEvent
+    public static void onHurt(LivingHurtEvent event) {
+        if (event.getEntity() instanceof ServerPlayer sp && ObitoBalls.absorb(sp)) {
+            event.setCanceled(true);
         }
     }
 

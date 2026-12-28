@@ -60,7 +60,7 @@ public final class ObitoManhuntOverlay {
                 : "Сила: " + power + " / " + next.threshold();
         g.drawString(mc.font, progress, 6, 18, COLOR_TEXT, true);
         g.drawString(mc.font,
-                "Техника: " + ClientObitoState.selectedTechnique().title() + "  [R] применить  [G] сменить",
+                "Техника: " + ClientObitoState.selectedTechnique().title() + "  [R] применить  [G] сменить  [V] щит",
                 6, 30, COLOR_TECH, true);
 
         Player hunter = nearest(player, ManhuntRoles.HUNTER);

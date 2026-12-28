@@ -8,11 +8,12 @@ import net.minecraftforge.network.NetworkEvent;
 
 import net.mcreator.odito.manhunt.ObitoTechniques;
 
-/** Клиент -> сервер: применить выбранную технику (R) или сменить её (G). */
+/** Клиент -> сервер: применить технику (R), сменить её (G) или включить щит из шаров (V). */
 public class TechniqueMessage {
 
     public static final int CAST = 0;
     public static final int CYCLE = 1;
+    public static final int SHIELD = 2;
 
     private final int action;
 
@@ -39,6 +40,8 @@ public class TechniqueMessage {
                 ObitoTechniques.castSelected(sender);
             } else if (msg.action == CYCLE) {
                 ObitoTechniques.cycle(sender);
+            } else if (msg.action == SHIELD) {
+                ObitoTechniques.toggleShield(sender);
             }
         });
         context.setPacketHandled(true);

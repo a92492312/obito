@@ -16,18 +16,21 @@ public class TechniqueKeyBindings {
 
     public static KeyMapping castKey;
     public static KeyMapping nextKey;
+    public static KeyMapping shieldKey;
 
     public static void init() {
         castKey = new KeyMapping("key.odito.cast_technique", InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_R, "category.odito");
         nextKey = new KeyMapping("key.odito.next_technique", InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_G, "category.odito");
+        shieldKey = new KeyMapping("key.odito.balls_shield", InputConstants.Type.KEYSYM,
+                GLFW.GLFW_KEY_V, "category.odito");
     }
 
     /** Вызывается каждый клиентский тик из {@code ObitoClientTick}. */
     public static void tick() {
         Minecraft minecraft = Minecraft.getInstance();
-        if (castKey == null || nextKey == null || minecraft.player == null) {
+        if (castKey == null || nextKey == null || shieldKey == null || minecraft.player == null) {
             return;
         }
         while (castKey.consumeClick()) {
@@ -35,6 +38,9 @@ public class TechniqueKeyBindings {
         }
         while (nextKey.consumeClick()) {
             send(minecraft, TechniqueMessage.CYCLE);
+        }
+        while (shieldKey.consumeClick()) {
+            send(minecraft, TechniqueMessage.SHIELD);
         }
     }
 

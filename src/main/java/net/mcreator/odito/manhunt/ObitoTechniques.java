@@ -66,6 +66,19 @@ public final class ObitoTechniques {
         actionbar(player, "Техника: " + next.title());
     }
 
+    /** Щит из шаров (клавиша V). Доступен спидраннеру, когда открыты Шары Поиска Истины. */
+    public static void toggleShield(ServerPlayer player) {
+        if (ManhuntRoles.getRole(player) != ManhuntRoles.SPEEDRUNNER) {
+            actionbar(player, "Техники доступны только спидраннеру");
+            return;
+        }
+        if (!ObitoTechnique.TRUTH_BALLS.isUnlockedAt(ObitoPower.stage(player))) {
+            actionbar(player, "Шары Поиска Истины ещё не открыты");
+            return;
+        }
+        ObitoBalls.toggleShield(player, (ServerLevel) player.level());
+    }
+
     /** Применить выбранную технику (клавиша R). */
     public static void castSelected(ServerPlayer player) {
         if (ManhuntRoles.getRole(player) != ManhuntRoles.SPEEDRUNNER) {
@@ -106,7 +119,7 @@ public final class ObitoTechniques {
             case GEDO_MAZO -> gedoMazo(player, level);
             case WOOD_ROOTS -> woodRoots(player, level);
             case JUUBI -> juubi(player, level);
-            case TRUTH_BALLS -> truthBalls(player, level);
+            case TRUTH_BALLS -> ObitoBalls.fire(player, level);
             case TSUKUYOMI -> tsukuyomi(player, level);
         }
         return true;
@@ -147,23 +160,6 @@ public final class ObitoTechniques {
             Vec3 point = from.lerp(to, i / 10.0);
             level.sendParticles(particle, point.x, point.y, point.z, 1, 0, 0, 0, 0);
         }
-    }
-
-    /** Ближайший живой LivingEntity (кроме caster) в радиусе range от точки. */
-    private static LivingEntity nearestLiving(ServerLevel level, Vec3 point, double range, ServerPlayer caster) {
-        LivingEntity best = null;
-        double bestDist = Double.MAX_VALUE;
-        AABB area = new AABB(point.x - range, point.y - range, point.z - range,
-                point.x + range, point.y + range, point.z + range);
-        for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, area,
-                x -> x != caster && x.isAlive() && !x.isSpectator())) {
-            double d = candidate.position().distanceToSqr(point);
-            if (d < bestDist) {
-                bestDist = d;
-                best = candidate;
-            }
-        }
-        return best;
     }
 
     private static boolean isSolid(ServerLevel level, BlockPos pos) {
@@ -544,51 +540,6 @@ public final class ObitoTechniques {
                 80, 0.6, 1.0, 0.6, 0.1);
         level.playSound(null, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 1.5F, 0.6F);
-    }
-
-    /**
-     * Шары Поиска Истины: три шара веером. Каждый летит к ближайшей цели (самонаведение),
-     * бьёт при касании и исчезает при попадании в блок или через 4 секунды.
-     */
-    private static void truthBalls(ServerPlayer player, ServerLevel level) {
-        Vec3 look = player.getViewVector(1.0F);
-        Vec3 eye = player.getEyePosition();
-        for (double deg : new double[] {-12.0, 0.0, 12.0}) {
-            Vec3[] pos = {eye.add(rotateY(look, deg).scale(1.0))};
-            Vec3[] vel = {rotateY(look, deg).scale(1.1)};
-            int[] life = {0};
-            ObitoTasks.add(() -> {
-                life[0]++;
-                if (!player.isAlive() || life[0] > 80) {
-                    return false;
-                }
-                LivingEntity target = nearestLiving(level, pos[0], 16.0, player);
-                if (target != null) {
-                    Vec3 desired = center(target).subtract(pos[0]);
-                    if (desired.lengthSqr() > 1e-6) {
-                        vel[0] = vel[0].scale(0.7).add(desired.normalize().scale(0.33)).normalize().scale(1.1);
-                    }
-                }
-                pos[0] = pos[0].add(vel[0]);
-                if (target != null && center(target).distanceToSqr(pos[0]) < 1.5) {
-                    target.hurt(level.damageSources().playerAttack(player), 6.0F);
-                    level.sendParticles(ParticleTypes.PORTAL, pos[0].x, pos[0].y, pos[0].z,
-                            20, 0.3, 0.3, 0.3, 0.2);
-                    return false;
-                }
-                BlockPos at = BlockPos.containing(pos[0]);
-                if (isSolid(level, at)) {
-                    level.sendParticles(ParticleTypes.DRAGON_BREATH, pos[0].x, pos[0].y, pos[0].z,
-                            10, 0.2, 0.2, 0.2, 0.05);
-                    return false;
-                }
-                level.sendParticles(ParticleTypes.DRAGON_BREATH, pos[0].x, pos[0].y, pos[0].z,
-                        2, 0.05, 0.05, 0.05, 0.0);
-                return true;
-            });
-        }
-        level.playSound(null, player.getX(), player.getY(), player.getZ(),
-                SoundEvents.ENDER_EYE_LAUNCH, SoundSource.PLAYERS, 1.0F, 0.8F);
     }
 
     /** Бесконечное Цукуёми: ослепляет, замедляет и путает всех живых в радиусе 40 блоков. */

@@ -17,7 +17,7 @@ public enum ObitoTechnique {
     GEDO_MAZO("Призыв Гедо Мазо", ObitoStage.PAIN, 2400),
     WOOD_ROOTS("Мокутон: подземные корни", ObitoStage.NO_MASK, 200),
     JUUBI("Режим Джуби", ObitoStage.JUUBI, 2400),
-    TRUTH_BALLS("Шары Поиска Истины", ObitoStage.JUUBI, 400),
+    TRUTH_BALLS("Шары Поиска Истины", ObitoStage.JUUBI, 10),
     TSUKUYOMI("Бесконечное Цукуёми", ObitoStage.SIX_PATHS, 6000);
 
     private final String title;
