@@ -2,9 +2,9 @@ package net.mcreator.odito.manhunt;
 
 import java.util.List;
 
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.registries.RegistryObject;
 
 /**
@@ -18,11 +18,15 @@ public final class ObitoGear {
 
     public static List<RegistryObject<Item>> forStage(ObitoStage stage) {
         return switch (stage) {
-            case GENIN -> List.of(ManhuntRegistrar.OBITO_MASK, ManhuntRegistrar.KUNAI);
-            case CHUNIN -> List.of(ManhuntRegistrar.TOBI_ROBE, ManhuntRegistrar.GUNBAI);
-            case MANGEKYO -> List.of(ManhuntRegistrar.TOBI_LEGGINGS);
-            case KAMUI_DIMENSION -> List.of(ManhuntRegistrar.TOBI_BOOTS);
-            case JUUBI, INFINITE_TSUKUYOMI -> List.of();
+            case GENIN -> List.of(ManhuntRegistrar.KONOHA_JACKET, ManhuntRegistrar.KUNAI);
+            case ZETSU -> List.of(ManhuntRegistrar.ZETSU_ARMOR);
+            case TIGER -> List.of(ManhuntRegistrar.TIGER_MASK, ManhuntRegistrar.TOBI_ROBE,
+                    ManhuntRegistrar.CHAKRA_CHAINS);
+            case TOBI -> List.of(ManhuntRegistrar.ORANGE_MASK, ManhuntRegistrar.TOBI_LEGGINGS,
+                    ManhuntRegistrar.TOBI_BOOTS);
+            case PAIN -> List.of(ManhuntRegistrar.WHITE_MASK, ManhuntRegistrar.GUNBAI);
+            case NO_MASK, SIX_PATHS -> List.of();
+            case JUUBI -> List.of(ManhuntRegistrar.NUNOBOKO);
         };
     }
 
