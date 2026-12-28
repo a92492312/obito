@@ -31,8 +31,10 @@ public class ObitoStateMessage {
 
     public static void handle(ObitoStateMessage msg, Supplier<NetworkEvent.Context> ctx) {
         NetworkEvent.Context context = ctx.get();
-        context.enqueueWork(() -> DistExecutor.safeRunWhenOn(Dist.CLIENT,
-                () -> () -> () -> ClientObitoState.update(msg.power, msg.selected)));
+        context.enqueueWork(() -> {
+            DistExecutor.safeRunWhenOn(Dist.CLIENT,
+                    () -> () -> () -> ClientObitoState.update(msg.power, msg.selected));
+        });
         context.setPacketHandled(true);
     }
 }

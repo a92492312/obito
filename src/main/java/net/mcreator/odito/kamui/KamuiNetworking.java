@@ -51,7 +51,7 @@ public class KamuiNetworking {
 
     /** Разослать всем клиентам карту ролей manhunt + флаг активности. */
     public static void syncRoles(Map<UUID, Integer> roles, boolean active) {
-        CHANNEL.send(PacketDistributor.ALL, new RoleSyncPacket(roles, active));
+        CHANNEL.send(PacketDistributor.ALL.noArg(), new RoleSyncPacket(roles, active));
     }
 
     public static class KamuiStylePacket {

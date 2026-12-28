@@ -133,9 +133,10 @@ public final class ObitoMaterials {
             return attackBonus;
         }
 
+        /** Уровень добычи в Forge 1.20.1 (0 дерево, 1 камень, 2 железо). */
         @Override
-        public TagKey<Block> getIncorrectBlocksForDrops() {
-            return BlockTags.INCORRECT_FOR_IRON_TOOL;
+        public int getLevel() {
+            return 2;
         }
 
         @Override
