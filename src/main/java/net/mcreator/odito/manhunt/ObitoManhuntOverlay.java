@@ -11,10 +11,15 @@ import net.minecraftforge.client.gui.ForgeGui;
 
 /**
  * HUD режима manhunt:
- *  - Охотник: синяя стрелка, указывающая на ближайшего спидраннера, + дистанция.
- *  - Спидраннер: предупреждение, если охотник близко, и напоминание о цели.
+ *  - Охотник: стрелка на ближайшего спидраннера + дистанция.
+ *  - Спидраннер: стадия, очки силы до следующей стадии, выбранная техника,
+ *    предупреждение, если охотник близко (пассивный Шаринган).
  */
 public final class ObitoManhuntOverlay {
+
+    private static final int COLOR_STAGE = 0x9B5CFF;
+    private static final int COLOR_TEXT = 0xFFFFFF;
+    private static final int COLOR_TECH = 0x4FA3FF;
 
     private ObitoManhuntOverlay() {
     }
@@ -40,13 +45,29 @@ public final class ObitoManhuntOverlay {
                         cx - 95, cy - 46, 0x4FA3FF, true);
             }
         } else if (role == ManhuntRoles.SPEEDRUNNER) {
-            g.drawString(mc.font, "ВЫ — СПИДРАННЕР. Убейте Эндер-дракона!", cx - 110, 12, 0x9B5CFF, true);
-            Player hunter = nearest(player, ManhuntRoles.HUNTER);
-            if (hunter != null) {
-                double dist = player.distanceTo(hunter);
-                int color = dist < 30 ? 0xFF4040 : 0xFFD23B;
-                g.drawString(mc.font, "Охотник рядом: " + (int) dist + " блоков", cx - 80, cy - 46, color, true);
-            }
+            drawSpeedrunnerHud(g, mc, player, cx, cy);
+        }
+    }
+
+    private static void drawSpeedrunnerHud(GuiGraphics g, Minecraft mc, Player player, int cx, int cy) {
+        int power = ClientObitoState.power();
+        ObitoStage stage = ObitoStage.byPower(power);
+        ObitoStage next = stage.next();
+
+        g.drawString(mc.font, stage.title(), 6, 6, COLOR_STAGE, true);
+        String progress = next == stage
+                ? "Сила: " + power + " (максимум)"
+                : "Сила: " + power + " / " + next.threshold();
+        g.drawString(mc.font, progress, 6, 18, COLOR_TEXT, true);
+        g.drawString(mc.font,
+                "Техника: " + ClientObitoState.selectedTechnique().title() + "  [R] применить  [G] сменить",
+                6, 30, COLOR_TECH, true);
+
+        Player hunter = nearest(player, ManhuntRoles.HUNTER);
+        if (hunter != null) {
+            double dist = player.distanceTo(hunter);
+            int color = dist < 30 ? 0xFF4040 : 0xFFD23B;
+            g.drawString(mc.font, "Охотник рядом: " + (int) dist + " блоков", cx - 80, cy - 46, color, true);
         }
     }
 
@@ -89,9 +110,8 @@ public final class ObitoManhuntOverlay {
         g.pose().translate(cx, cy, 0);
         g.pose().mulPose(Axis.ZP.rotation((float) theta));
 
-        // стрелка, указывающая вверх (в локальных координатах)
-        g.fill(-2, -2, 2, 12, color);     // древко
-        g.fill(-6, -6, 6, -2, color);     // голова (треугольник из полос)
+        g.fill(-2, -2, 2, 12, color);
+        g.fill(-6, -6, 6, -2, color);
         g.fill(-4, -10, 4, -6, color);
         g.fill(-2, -14, 2, -10, color);
 

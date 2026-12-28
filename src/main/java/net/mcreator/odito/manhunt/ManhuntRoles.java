@@ -11,11 +11,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Item;
 
 import net.mcreator.odito.kamui.KamuiNetworking;
-import net.mcreator.odito.manhunt.ManhuntRegistrar;
 
 /**
  * Серверная логика режима «Спидраннер против охотников» (manhunt) в тематике Обито.
@@ -49,6 +46,7 @@ public final class ManhuntRoles {
         persisted.putInt(KEY, role);
         player.getPersistentData().put(Player.PERSISTED_NBT_TAG, persisted);
         syncAll(player.getServer());
+        ObitoSync.send(player);
     }
 
     /** Прочитать роль из NBT при входе/ресpawn (чтобы переживала перезагрузку сервера). */
@@ -63,6 +61,13 @@ public final class ManhuntRoles {
 
     public static void start(MinecraftServer server) {
         active = true;
+        if (server != null) {
+            for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                if (getRole(p) == SPEEDRUNNER) {
+                    ObitoPower.setPower(p, 0);
+                }
+            }
+        }
         giveKits(server);
         syncAll(server);
         broadcast(server, "§5[Obito] §rОхота началась! Спидраннер — беги, охотники — в погоню.");
@@ -76,17 +81,14 @@ public final class ManhuntRoles {
         }
     }
 
-    /** Выдать спидраннеру Камуи Мангэкё (побег/телепорт), охотникам — Глаз Охотника (трекер). */
+    /** Выдать спидраннеру броню и оружие, открытые его текущей стадией. Охотникам предметов не выдаётся. */
     public static void giveKits(MinecraftServer server) {
         if (server == null) {
             return;
         }
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            int role = getRole(player);
-            if (role == SPEEDRUNNER) {
-                player.getInventory().add(new ItemStack(ManhuntRegistrar.KAMUI_MANGEKYO.get()));
-            } else if (role == HUNTER) {
-                player.getInventory().add(new ItemStack(ManhuntRegistrar.HUNTERS_EYE.get()));
+            if (getRole(player) == SPEEDRUNNER) {
+                ObitoGear.grantUpTo(player, ObitoPower.stage(player));
             }
         }
     }

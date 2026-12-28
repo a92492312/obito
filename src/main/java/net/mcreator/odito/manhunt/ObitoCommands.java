@@ -1,5 +1,6 @@
 package net.mcreator.odito.manhunt;
 
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 
 import net.minecraft.commands.CommandSourceStack;
@@ -34,7 +35,7 @@ public class ObitoCommands {
                         .requires(src -> src.hasPermission(2))
                         .executes(ctx -> {
                             ManhuntRoles.giveKits(ctx.getSource().getServer());
-                            ctx.getSource().sendSystemMessage(Component.literal("§5[Obito] §rНаборы выданы игрокам."));
+                            ctx.getSource().sendSystemMessage(Component.literal("§5[Obito] §rСнаряжение стадий выдано."));
                             return 1;
                         }))
                 .then(Commands.literal("status")
@@ -42,6 +43,26 @@ public class ObitoCommands {
                             ManhuntRoles.printStatus(ctx.getSource());
                             return 1;
                         }))
+                .then(Commands.literal("power")
+                        .then(Commands.literal("info")
+                                .executes(ctx -> {
+                                    ServerPlayer p = ctx.getSource().getPlayerOrException();
+                                    ctx.getSource().sendSystemMessage(Component.literal(
+                                            "§5[Obito] §rСила: " + ObitoPower.get(p) + " — " + ObitoPower.stage(p).title()));
+                                    return 1;
+                                }))
+                        .then(Commands.literal("set")
+                                .requires(src -> src.hasPermission(2))
+                                .then(Commands.argument("target", EntityArgument.player())
+                                        .then(Commands.argument("amount", IntegerArgumentType.integer(0, 100000))
+                                                .executes(ctx -> {
+                                                    ServerPlayer p = EntityArgument.getPlayer(ctx, "target");
+                                                    int amount = IntegerArgumentType.getInteger(ctx, "amount");
+                                                    ObitoPower.setPower(p, amount);
+                                                    ctx.getSource().sendSystemMessage(Component.literal(
+                                                            "§5[Obito] §r" + p.getName().getString() + " → сила " + amount));
+                                                    return 1;
+                                                })))))
                 .then(Commands.literal("role")
                         .then(Commands.literal("set")
                                 .requires(src -> src.hasPermission(2))

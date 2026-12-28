@@ -4,8 +4,13 @@
   "block.odito.fekewater": "Fekewater",
   "effect.odito.water_surfing": "Water Surfing",
   "effect.odito.obito_effect": "Obito Effect",
-  "item.odito.kamui_mangekyo": "Kamui Mangekyo",
-  "item.odito.hunters_eye": "Hunter's Eye",
+  "item.odito.obito_mask": "Obito's Mask",
+  "item.odito.kunai": "Obito's Kunai",
+  "item.odito.gunbai": "Gunbai",
+  "item.odito.tobi_robe": "Tobi Robe",
+  "item.odito.tobi_leggings": "Tobi Leggings",
+  "item.odito.tobi_boots": "Tobi Boots",
   "category.odito": "Obito",
-  "key.odito.kamui_teleport.desc": "Kamui Teleport"
+  "key.odito.cast_technique": "Cast Technique",
+  "key.odito.next_technique": "Next Technique"
 }

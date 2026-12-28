@@ -13,7 +13,7 @@ public class ObitoClientTick {
     @SubscribeEvent
     public static void clientTick(TickEvent.ClientTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
-            KamuiKeyBindings.tick();
+            TechniqueKeyBindings.tick();
         }
     }
 }

@@ -1,6 +1,6 @@
 {
   "parent": "item/generated",
   "textures": {
-    "layer0": "item/emerald"
+    "layer0": "odito:item/tobi_robe"
   }
 }

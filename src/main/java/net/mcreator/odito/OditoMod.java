@@ -48,7 +48,8 @@ public class OditoMod {
 		OditoModMobEffects.REGISTRY.register(bus);
 		// Start of user code block mod init
 		net.mcreator.odito.manhunt.ManhuntRegistrar.register(bus);
-		addNetworkMessage(net.mcreator.odito.network.KamuiTeleportMessage.class, net.mcreator.odito.network.KamuiTeleportMessage::encode, net.mcreator.odito.network.KamuiTeleportMessage::decode, net.mcreator.odito.network.KamuiTeleportMessage::handle);
+		addNetworkMessage(net.mcreator.odito.network.TechniqueMessage.class, net.mcreator.odito.network.TechniqueMessage::encode, net.mcreator.odito.network.TechniqueMessage::decode, net.mcreator.odito.network.TechniqueMessage::handle);
+		addNetworkMessage(net.mcreator.odito.network.ObitoStateMessage.class, net.mcreator.odito.network.ObitoStateMessage::encode, net.mcreator.odito.network.ObitoStateMessage::decode, net.mcreator.odito.network.ObitoStateMessage::handle);
 		// End of user code block mod init
 	}
 

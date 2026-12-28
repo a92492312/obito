@@ -4,8 +4,13 @@
   "block.odito.fekewater": "Фейк-вода",
   "effect.odito.water_surfing": "Сёрфинг по воде",
   "effect.odito.obito_effect": "Эффект Обито",
-  "item.odito.kamui_mangekyo": "Камуи Мангэкё",
-  "item.odito.hunters_eye": "Глаз Охотника",
+  "item.odito.obito_mask": "Маска Обито",
+  "item.odito.kunai": "Кунай Обито",
+  "item.odito.gunbai": "Гунбай",
+  "item.odito.tobi_robe": "Плащ Тоби",
+  "item.odito.tobi_leggings": "Поножи Тоби",
+  "item.odito.tobi_boots": "Ботинки Тоби",
   "category.odito": "Обито",
-  "key.odito.kamui_teleport.desc": "Камуи: Телепорт"
+  "key.odito.cast_technique": "Применить технику",
+  "key.odito.next_technique": "Сменить технику"
 }

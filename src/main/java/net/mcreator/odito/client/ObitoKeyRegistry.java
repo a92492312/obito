@@ -12,7 +12,8 @@ public class ObitoKeyRegistry {
 
     @SubscribeEvent
     public static void registerKeys(RegisterKeyMappingsEvent event) {
-        KamuiKeyBindings.init();
-        event.register(KamuiKeyBindings.kamuiTeleportKey);
+        TechniqueKeyBindings.init();
+        event.register(TechniqueKeyBindings.castKey);
+        event.register(TechniqueKeyBindings.nextKey);
     }
 }
