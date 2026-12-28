@@ -5,8 +5,12 @@ license="Not specified"
 [[mods]]
 modId="odito"
 version="1.0.0"
-displayName="odito"
+displayName="Obito: Manhunt — Спидраннер против охотников"
 displayURL="https://mcreator.net"
+description="""Uchiha Obito в Minecraft: режим «Спидраннер против охотников» (manhunt).
+Спидраннер получает Камуи Мангэкё (фазинг/телепорт — побег от охотников), охотники — Глаз Охотника
+(трекер по HUD, указывающий на спидраннера). Победа: спидраннер убивает Эндер-дракона,
+охотники — убивают спидраннера."""
 credits="Created using mod maker MCreator - https://mcreator.net/about"
 authors="MCreator"
 

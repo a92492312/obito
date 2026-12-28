@@ -1,5 +1,7 @@
 package net.mcreator.odito.kamui;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -13,6 +15,8 @@ import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
+
+import net.mcreator.odito.manhunt.ClientRoleCache;
 
 public class KamuiNetworking {
 
@@ -28,6 +32,12 @@ public class KamuiNetworking {
                 .decoder(KamuiStylePacket::decode)
                 .consumerMainThread(KamuiStylePacket::handle)
                 .add();
+
+        CHANNEL.messageBuilder(RoleSyncPacket.class, 1, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(RoleSyncPacket::encode)
+                .decoder(RoleSyncPacket::decode)
+                .consumerMainThread(RoleSyncPacket::handle)
+                .add();
     }
 
     /** Разослать стиль глаз игрока ему самому и всем, кто его видит. */
@@ -37,6 +47,11 @@ public class KamuiNetworking {
         }
         CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player),
                 new KamuiStylePacket(player.getUUID(), KamuiData.getEyeStyle(player)));
+    }
+
+    /** Разослать всем клиентам карту ролей manhunt + флаг активности. */
+    public static void syncRoles(Map<UUID, Integer> roles, boolean active) {
+        CHANNEL.send(PacketDistributor.ALL, new RoleSyncPacket(roles, active));
     }
 
     public static class KamuiStylePacket {
@@ -61,6 +76,42 @@ public class KamuiNetworking {
             ctx.get().enqueueWork(() ->
                     DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
                             KamuiClientPacketHandler.handle(msg.uuid, msg.style)));
+        }
+    }
+
+    public static class RoleSyncPacket {
+        public final Map<UUID, Integer> roles;
+        public final boolean active;
+
+        public RoleSyncPacket(Map<UUID, Integer> roles, boolean active) {
+            this.roles = roles;
+            this.active = active;
+        }
+
+        public static void encode(RoleSyncPacket msg, FriendlyByteBuf buf) {
+            buf.writeBoolean(msg.active);
+            buf.writeVarInt(msg.roles.size());
+            msg.roles.forEach((uuid, role) -> {
+                buf.writeUUID(uuid);
+                buf.writeVarInt(role);
+            });
+        }
+
+        public static RoleSyncPacket decode(FriendlyByteBuf buf) {
+            boolean active = buf.readBoolean();
+            int count = buf.readVarInt();
+            Map<UUID, Integer> roles = new HashMap<>();
+            for (int i = 0; i < count; i++) {
+                roles.put(buf.readUUID(), buf.readVarInt());
+            }
+            return new RoleSyncPacket(roles, active);
+        }
+
+        public static void handle(RoleSyncPacket msg, Supplier<NetworkEvent.Context> ctx) {
+            ctx.get().enqueueWork(() ->
+                    DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () ->
+                            ClientRoleCache.setRoles(msg.roles, msg.active)));
+            ctx.get().setPacketHandled(true);
         }
     }
 }

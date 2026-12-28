@@ -202,7 +202,22 @@
       "biome.odito.kamui_void": "Kamui Void",
       "block.odito.fekewater": "Fekewater",
       "effect.odito.water_surfing": "Water Surfing",
-      "effect.odito.obito_effect": "Obito Effect"
+      "effect.odito.obito_effect": "Obito Effect",
+      "item.odito.kamui_mangekyo": "Kamui Mangekyo",
+      "item.odito.hunters_eye": "Hunter's Eye",
+      "category.odito": "Obito",
+      "key.odito.kamui_teleport.desc": "Kamui Teleport"
+    },
+    "ru_ru": {
+      "block.odito.kamui_block": "Блок Камуи",
+      "biome.odito.kamui_void": "Пустошь Камуи",
+      "block.odito.fekewater": "Фейк-вода",
+      "effect.odito.water_surfing": "Сёрфинг по воде",
+      "effect.odito.obito_effect": "Эффект Обито",
+      "item.odito.kamui_mangekyo": "Камуи Мангэкё",
+      "item.odito.hunters_eye": "Глаз Охотника",
+      "category.odito": "Обито",
+      "key.odito.kamui_teleport.desc": "Камуи: Телепорт"
     }
   },
   "metadata": {
@@ -239,7 +254,7 @@
   },
   "workspaceSettings": {
     "modid": "odito",
-    "modName": "odito",
+    "modName": "Obito: Manhunt",
     "version": "1.0.0",
     "author": "MCreator",
     "websiteURL": "https://mcreator.net",

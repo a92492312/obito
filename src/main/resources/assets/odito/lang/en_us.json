@@ -3,5 +3,9 @@
   "biome.odito.kamui_void": "Kamui Void",
   "block.odito.fekewater": "Fekewater",
   "effect.odito.water_surfing": "Water Surfing",
-  "effect.odito.obito_effect": "Obito Effect"
+  "effect.odito.obito_effect": "Obito Effect",
+  "item.odito.kamui_mangekyo": "Kamui Mangekyo",
+  "item.odito.hunters_eye": "Hunter's Eye",
+  "category.odito": "Obito",
+  "key.odito.kamui_teleport.desc": "Kamui Teleport"
 }
