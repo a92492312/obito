@@ -4,7 +4,7 @@ import java.util.function.Supplier;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
+import net.minecraftforge.fml.loading.FMLEnvironment;
 import net.minecraftforge.network.NetworkEvent;
 
 import net.mcreator.odito.manhunt.ClientObitoState;
@@ -32,8 +32,9 @@ public class ObitoStateMessage {
     public static void handle(ObitoStateMessage msg, Supplier<NetworkEvent.Context> ctx) {
         NetworkEvent.Context context = ctx.get();
         context.enqueueWork(() -> {
-            DistExecutor.safeRunWhenOn(Dist.CLIENT,
-                    () -> () -> () -> ClientObitoState.update(msg.power, msg.selected));
+            if (FMLEnvironment.dist == Dist.CLIENT) {
+                ClientObitoState.update(msg.power, msg.selected);
+            }
         });
         context.setPacketHandled(true);
     }
