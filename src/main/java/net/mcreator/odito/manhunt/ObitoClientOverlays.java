@@ -1,7 +1,7 @@
 package net.mcreator.odito.manhunt;
 
 import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.gui.overlay.RegisterGuiOverlaysEvent;
+import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
